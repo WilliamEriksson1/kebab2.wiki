@@ -9,15 +9,16 @@ myfont = pygame.font.SysFont("Comic Sans MS", 30, True, True)
 black = 0, 0, 0
 red = 255, 0, 0
 
+f = open("scores.txt", "r")
+oldscores = f.read()
+f.close()
+
 screensize = width,height = 720,720
 
 screen = pygame.display.set_mode(screensize)
 
 currentkeys = []
 previouskeys = []
-
-multishot = False
-
 
 textures = {}
 
@@ -127,6 +128,9 @@ class Player(GraphObject):
 		self.score = 0
 		self.speed = 6
 		self.shots = 1
+		self.level = 1
+		self.alien_extra_speed = 0
+		self.bulletcd = 0
 
 	def update(self, canvas, bullets):
 		GraphObject.update(self, canvas)
@@ -147,30 +151,33 @@ class Player(GraphObject):
 			if self.pos[0] < 720 - 90:
 				self.move(self.speed, 0)
 
+		if self.bulletcd > 0:
+			self.bulletcd -= 1
 
-		if key_pressed(pygame.K_SPACE):
+		if key_pressed(pygame.K_SPACE) and self.bulletcd == 0:
+			self.bulletcd = 30
 			bulletpos = [self.pos[0], self.pos[1]]
 			bulletpos[0] += 90 / 2
 			bulletpos[0] -= 10 / 2
 			bulletpos[1] -= 20
 
-			for _ in range(0, self.shots):
-				delta = 25
+			delta = 25
 
-				middle = (delta * (self.shots - 1)) / 2
+			middle = (delta * (self.shots - 1)) / 2
 
-				startpos = bulletpos[0] - middle
-				
-				index_ = 0
-				for _ in range(0, self.shots):
-					temppos = [startpos + (index_ * delta), bulletpos[1]-20]
-					bullets.append(Bullet(temppos, -10))
-					index_ += 1
+			startpos = bulletpos[0] - middle
+			
+			for index_ in range(0, self.shots):
+				temppos = [startpos + (index_ * delta), bulletpos[1]]
+				if self.shots % 2 == 0:
+					bullets.append(Bullet(temppos, [index_ * 6 - (6 * int(self.shots/2))+3,-10]))
+				else:
+					bullets.append(Bullet(temppos, [index_ * 6 - (6 * int(self.shots/2)),-10]))
 
 
 		self.update_rect()
 
-	def move(self, x, y):	
+	def move(self, x, y):
 		self.pos[0] += x
 		self.pos[1] += y
 
@@ -192,7 +199,7 @@ class Alien(GraphObject):
 	def update(self, canvas, bullets, player, aliens):
 		GraphObject.update(self, canvas)
 
-		self.pos[1] += self.speed
+		self.pos[1] += self.speed + player.alien_extra_speed
 		self.update_rect()
 
 		for bullet in bullets:
@@ -203,14 +210,18 @@ class Alien(GraphObject):
 				lastscore = player.score
 				player.score += self.speed
 
-				if player.score % 50 < lastscore % 50:
+				#if player.score % 50 < lastscore % 50:
+				if player.score >= 2**player.level * 10 and not lastscore >= 2**player.level * 10:
+					powerups.append(PowerUp(powerup1, [random.randint(0, 720 - 100), -50], upgrade_player, 10))
 					aliens.append(Alien([random.randint(0, 720 - 100), -50], random.randint(3, 7)))
-					if random.randint(1, 40) == 2:
-						multishot = True
-					player.speed += 3
+					if player.speed < 60:
+						player.speed += 3
+					if player.alien_extra_speed < 15:
+						player.alien_extra_speed += 1
+					player.level += 1
 
 		if self.pos[1] > 720:
-			sys.exit()
+			end()
 
 	def update_rect(self):
 		self.rect.x = self.pos[0]
@@ -228,7 +239,8 @@ class Bullet(GraphObject):
 	def update(self, canvas, player):
 		GraphObject.update(self, canvas)
 
-		self.pos[1] += self.speed
+		self.pos[0] += self.speed[0]
+		self.pos[1] += self.speed[1]
 		self.update_rect()
 
 		if self.pos[1] < 1:
@@ -255,7 +267,7 @@ class Follow_comet(GraphObject):
 		self.update_rect()
 
 		if self.rect.colliderect(player.rect):
-			sys.exit()
+			end()
 			
 		
 	def update_rect(self):
@@ -282,16 +294,22 @@ follow_comets = []
 powerups = []
 counter = 0
 
-def myonhit():
-	player.shots = 3
+def upgrade_player():
+	player.shots += 1
+	#aliens.append(Alien([720 / 2, -50], 5))
+
+def end():
+	f = open("scores.txt","w")
+	f.write(oldscores + "\n" + str(player.score))
+	f.close()
+	sys.exit()
 
 aliens.append(Alien([720 / 2, -50], 5))
-powerups.append(PowerUp(powerup1, [720 / 2, -100], myonhit, 10))
 
 while 1:
 	for event in pygame.event.get():
 		if event.type == pygame.QUIT:
-			sys.exit()
+			end()
 
 	screen.fill(black)
 	screen.blit(background, [0, backgroundy])
@@ -338,10 +356,15 @@ while 1:
 		number = [-1,1][random.randint(0,1)]
 		follow_comets.append(Follow_comet([360 + 680 * number, player.pos[1]], -10 * number))
 		counter = 0
+	
+	if key_pressed(pygame.K_p):
+		powerups.append(PowerUp(powerup1, [random.randint(0, 720 - 100), -50], upgrade_player, 10))
 
 	player.update(screen, bullets)
 
-	text = myfont.render(str(player.score) + "\n" + str(len(bullets)), True, red, None)
+	mystring = "X"
+	mystring *= int(player.bulletcd/3)
+	text = myfont.render(str(player.score) + "\n" + str(player.level) + "\n" + str(mystring), True, red, None)
 	screen.blit(text, [20, 20])
 
 	pygame.display.flip()
